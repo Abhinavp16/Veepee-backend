@@ -15,7 +15,7 @@ const escapeRegex = (value) => String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$
 
 exports.getCustomers = async (req, res, next) => {
   try {
-    const { role, search } = req.query;
+    const { role, search, seen } = req.query;
     const { page, limit, skip } = paginate(req.query.page, req.query.limit);
 
     const query = { ...customerQuery };
@@ -30,11 +30,29 @@ exports.getCustomers = async (req, res, next) => {
         { 'businessInfo.businessName': pattern },
       ];
     }
+    // Last seen: used the app in the last 7 days, or not for 30+ days (or
+    // never since Last seen started; then their last login decides).
+    const day = 24 * 60 * 60 * 1000;
+    if (seen === 'active7') {
+      query.lastSeenAt = { $gte: new Date(Date.now() - 7 * day) };
+    } else if (seen === 'inactive30') {
+      const monthAgo = new Date(Date.now() - 30 * day);
+      query.$and = [{
+        $or: [
+          { lastSeenAt: { $lt: monthAgo } },
+          { lastSeenAt: null, lastLoginAt: { $lt: monthAgo } },
+          { lastSeenAt: null, lastLoginAt: null, createdAt: { $lt: monthAgo } },
+        ],
+      }];
+    }
+    const sort = req.query.sort === 'lastSeen'
+      ? { lastSeenAt: -1, lastLoginAt: -1, createdAt: -1, _id: -1 }
+      : { createdAt: -1, _id: -1 };
 
     const [customers, total] = await Promise.all([
       User.find(query)
         .select('-fcmTokens')
-        .sort({ createdAt: -1 })
+        .sort(sort)
         .skip(skip)
         .limit(limit)
         .lean(),

@@ -238,6 +238,7 @@ exports.staffLogin = async (req, res, next) => {
     }
 
     user.lastLoginAt = new Date();
+    if (user.role === 'buyer' || user.role === 'wholesaler') user.lastSeenAt = user.lastLoginAt;
     await user.save();
 
     const tokens = await generateTokens(user._id, req.headers['user-agent'], { sessionEndsAt: sessionEndFor(user) });
@@ -367,6 +368,7 @@ exports.loginWithPhone = async (req, res, next) => {
     }
 
     user.lastLoginAt = new Date();
+    if (user.role === 'buyer' || user.role === 'wholesaler') user.lastSeenAt = user.lastLoginAt;
     await user.save();
 
     const tokens = await generateTokens(user._id, req.headers['user-agent'], { sessionEndsAt: sessionEndFor(user) });

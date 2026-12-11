@@ -1,6 +1,7 @@
 const jwt = require('jsonwebtoken');
 const User = require('../models/User');
 const { UnauthorizedError, ForbiddenError } = require('../utils/errors');
+const { noteSeen } = require('../services/lastSeenService');
 
 const PASSWORD_CHANGE_ALLOWED = ['/auth/change-password', '/auth/me', '/auth/logout'];
 
@@ -54,6 +55,8 @@ const protect = async (req, res, next) => {
 
     req.user = user;
     req.auth = decoded;
+    // Admin Customers "Last seen" (customers and wholesalers only).
+    noteSeen(user);
     next();
   } catch (error) {
     if (error.name === 'JsonWebTokenError') {
@@ -76,9 +79,13 @@ const optionalAuth = async (req, res, next) => {
 
     if (token) {
       const decoded = jwt.verify(token, process.env.JWT_SECRET);
-      const user = await User.findById(decoded.userId).select('-passwordHash');
+      // A refresh token is not an access token: browse as a guest.
+      const user = decoded.type === 'refresh'
+        ? null
+        : await User.findById(decoded.userId).select('-passwordHash');
       if (user && user.isActive && !issuedBeforePasswordChange(decoded, user)) {
         req.user = user;
+        noteSeen(user);
       }
     }
 

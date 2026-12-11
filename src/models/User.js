@@ -215,6 +215,12 @@ const userSchema = new mongoose.Schema({
     type: Date,
     default: null,
   },
+  // When their app last talked to the server while signed in (customers
+  // and wholesalers; saved at most every 10 minutes). Admin Customers page.
+  lastSeenAt: {
+    type: Date,
+    default: null,
+  },
   // Set when the account is closed through the deletion workflow.
   deletedAt: {
     type: Date,
@@ -228,6 +234,8 @@ userSchema.index({ role: 1 });
 userSchema.index({ googleId: 1 }, { sparse: true });
 // "Everyone who saved this product" (admin notifications).
 userSchema.index({ wishlist: 1 });
+// Customers sorted or filtered by Last seen.
+userSchema.index({ role: 1, lastSeenAt: -1 });
 userSchema.index({ 'businessInfo.businessName': 'text' });
 
 userSchema.pre('save', async function (next) {

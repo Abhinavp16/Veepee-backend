@@ -12,7 +12,27 @@ exports.getNegotiations = async (req, res, next) => {
     const { page, limit, skip } = paginate(req.query.page, req.query.limit);
 
     const query = {};
-    if (status) query.status = status;
+    // Only real statuses (a query object here could change the search).
+    if (Object.values(NEGOTIATION_STATUS).includes(status)) query.status = status;
+    // Search: negotiation or request number, product name or code, and the
+    // wholesaler's name, phone or business name. Typed text is matched as text.
+    const text = typeof search === 'string' ? search.trim().slice(0, 100) : '';
+    if (text) {
+      const pattern = new RegExp(text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
+      // Only people who have negotiations, so a common word ("kumar",
+      // "gmail") can't crowd out the wholesaler being looked for.
+      const people = await User.find({
+        _id: { $in: await Negotiation.distinct('wholesalerId') },
+        $or: [{ name: pattern }, { phone: pattern }, { email: pattern }, { 'businessInfo.businessName': pattern }],
+      }).select('_id').lean();
+      query.$or = [
+        { negotiationNumber: pattern },
+        { 'requestGroup.number': pattern },
+        { 'productSnapshot.name': pattern },
+        { 'productSnapshot.sku': pattern },
+        ...(people.length ? [{ wholesalerId: { $in: people.map((person) => person._id) } }] : []),
+      ];
+    }
 
     let negotiations = await Negotiation.find(query)
       .populate('wholesalerId', 'name email phone businessInfo.businessName')
@@ -26,13 +46,14 @@ exports.getNegotiations = async (req, res, next) => {
     const formatted = negotiations.map(n => ({
       id: n._id,
       negotiationNumber: n.negotiationNumber,
-      wholesaler: {
+      // A deleted account leaves no user to show; the page says "Unknown".
+      wholesaler: n.wholesalerId ? {
         id: n.wholesalerId._id,
         name: n.wholesalerId.name,
         email: n.wholesalerId.email,
         phone: n.wholesalerId.phone,
         businessName: n.wholesalerId.businessInfo?.businessName,
-      },
+      } : null,
       product: {
         id: n.productId,
         name: n.productSnapshot.name,
